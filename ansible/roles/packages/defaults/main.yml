@@ -67,7 +67,7 @@ pacman_packages:
   - wget
   - git-lfs
   - jq
-  - tea
+  - gitea-cli
   - glab
   - go-yq
   - unzip
