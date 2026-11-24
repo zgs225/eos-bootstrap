@@ -237,6 +237,12 @@ thunar_packages:
   - gvfs-nfs
   - gvfs-mtp
   - gvfs-afc
+  # GLib only resolves XDG special dirs (Documents/Downloads/Pictures/...) when
+  # ~/.config/user-dirs.dirs exists; without this package g_get_user_special_dir()
+  # returns NULL, so GTK file choosers (Chrome's portal dialog, DingTalk's in-process
+  # GTK dialog) and apps' default save/download paths have no standard places.
+  # Thunar's own sidebar ignores XDG dirs by design - it only knows bookmarks.
+  - xdg-user-dirs
   - udisks2
   - tumbler
   - xarchiver
