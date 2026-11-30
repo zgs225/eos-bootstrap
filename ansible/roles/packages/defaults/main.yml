@@ -8,6 +8,21 @@
 # stalls small .sig files for >10s and trips pacman's low-speed abort.
 pacman_parallel_downloads: 3
 
+# XferCommand (pacman.conf [options]) - downloaded via /usr/local/bin/pacman-xfer
+# (files/pacman-xfer.sh) instead of libalpm's internal libcurl. Reason
+# (2026-11-30): through the TUN chain every mirror, including the
+# *.mirror.pkgbuild.com ones, intermittently kills pacman's HTTP/2 streams
+# ("HTTP/2 stream 1 reset by server (error 0x1 PROTOCOL_ERROR)" / "Less than
+# 1 bytes/sec transferred the last 10 seconds" on 310-byte .sig files) and the
+# whole transaction dies with "failed to retrieve some files". Identical curl
+# calls over --http1.1 never fail, and pacman has no HTTP-version knob, so the
+# download is handed to curl. Same class as the 2026-10-08 osbeck drop, but
+# mirror independent - switching mirrors does not help, forcing HTTP/1.1 does.
+# The wrapper also swallows the harmless *.db.sig 404 (Arch stopped publishing
+# detached DB signatures; libalpm ignores it, XferCommand would not).
+# Set to "" to fall back to libalpm's internal downloader.
+pacman_xfercommand: "/usr/local/bin/pacman-xfer %o %u"
+
 # Packages pinned via IgnorePkg in pacman.conf (tasks/pacman-mirrors.yml).
 # Empty on purpose - read this before pinning anything again.
 #
@@ -40,8 +55,10 @@ pacman_ignore_pkg: []
 
 # Overseas-only pacman mirrors (/etc/pacman.d/mirrorlist), rendered by
 # templates/pacman/mirrorlist.j2 (tasks/pacman-mirrors.yml). Ordered by
-# measured download speed through the TUN proxy chain (2026-10-08);
-# re-measure with e.g.
+# freshness first (pacman takes the DB from the FIRST mirror that answers, so a
+# stale head pins the whole transaction to old versions), then measured
+# throughput through the TUN proxy chain (2026-11-30); re-measure with e.g.
+#   curl -s https://<mirror>/lastupdate          # lag, must be ~0 min
 #   timeout 25 curl -so /dev/null --max-time 18 -w '%{speed_download}' \
 #     https://<mirror>/<path>/extra/os/x86_64/extra.db
 # and reorder. NOTE: *.mirror.pkgbuild.com and archlinux.mailtunnel.eu
@@ -50,12 +67,19 @@ pacman_mirrors:
 # mirror.osbeck.com dropped 2026-10-08: behind Cloudflare; through the
 # jp1 proxy chain it repeatedly stalled/tripped HTTP/2 PROTOCOL_ERROR on
 # small .sig files, sinking whole transactions twice.
-  - https://mirror.rackspace.com/archlinux/$repo/os/$arch
-  - https://mirrors.mit.edu/archlinux/$repo/os/$arch
-  - https://archlinux.mailtunnel.eu/$repo/os/$arch
-  - https://singapore.mirror.pkgbuild.com/$repo/os/$arch
+# mirror.rackspace.com dropped 2026-11-30: pool and DB out of sync (170 min
+# behind); its DB advertised mise/velero/scx-scheds/ffmpeg/ripgrep builds that
+# its pool answered with Apache 403, so paru burned its error budget on it and
+# every upgrade ended in "failed to commit transaction".
+# mirrors.mit.edu demoted to last 2026-11-30: still complete, but 125 min
+# behind and intermittently stalls mid-package (pacman: "Operation too slow.
+# Less than 1 bytes/sec transferred the last 10 seconds"), which killed the
+# 16 MiB qt6-base download.
   - https://taipei.mirror.pkgbuild.com/$repo/os/$arch
+  - https://singapore.mirror.pkgbuild.com/$repo/os/$arch
+  - https://archlinux.mailtunnel.eu/$repo/os/$arch
   - https://mirror.givebytes.net/archlinux/$repo/os/$arch
+  - https://mirrors.mit.edu/archlinux/$repo/os/$arch
 
 pacman_packages:
   - sudo

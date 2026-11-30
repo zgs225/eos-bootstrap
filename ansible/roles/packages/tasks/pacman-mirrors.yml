@@ -12,6 +12,27 @@
     line: 'ParallelDownloads = {{ pacman_parallel_downloads }}'
     state: present
 
+# The curl wrapper XferCommand points at. Installed before the pacman.conf line
+# that references it, so a half-applied run never points pacman at nothing.
+- name: Install pacman XferCommand wrapper
+  ansible.builtin.copy:
+    src: pacman-xfer.sh
+    dest: /usr/local/bin/pacman-xfer
+    owner: root
+    group: root
+    mode: "0755"
+
+# Declarative in both directions, same as IgnorePkg below: a non-empty
+# pacman_xfercommand writes the active line (leaving the stock commented curl
+# sample intact), an empty one removes it again so libalpm downloads again.
+- name: Manage XferCommand in pacman.conf
+  ansible.builtin.lineinfile:
+    path: /etc/pacman.conf
+    regexp: '^\s*XferCommand\s*='
+    insertafter: '^#XferCommand = /usr/bin/curl'
+    line: 'XferCommand = {{ pacman_xfercommand }}'
+    state: '{{ (pacman_xfercommand | length > 0) | ternary("present", "absent") }}'
+
 # Declarative in both directions: a non-empty pacman_ignore_pkg writes the
 # line, an empty list removes it again (regexp only matches the active line,
 # so the stock "#IgnorePkg =" sample comment in pacman.conf survives).
