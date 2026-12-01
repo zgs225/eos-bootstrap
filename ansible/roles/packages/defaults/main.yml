@@ -284,6 +284,11 @@ aur_packages:
   - pi-bin
   - herdr-bin
   - clash-verge-rev-bin
+  # bowel bundles its own mihomo core and takes over either the desktop's proxy
+  # settings or a TUN device, so it must not run at the same time as the entry
+  # above: the two would fight over ports, routes and the resolver. Installing
+  # both is fine — running both is not.
+  - bowel-bin
   - betterlockscreen
   - xidlehook
   - xrdp
@@ -327,20 +332,6 @@ aur_packages:
 arto_track_upstream: true
 arto_build_dir: /tmp/arto-bin-build
 arto_repo_dir: "{{ playbook_dir | dirname }}"
-
-# bowel: a locally repacked package with no repo or AUR entry (see
-# tasks/bowel.yml). It bundles its own mihomo core, so clash-verge-rev must not
-# run at the same time — installing both is fine, running both is not.
-#   bowel_track_upstream — follow the latest GitHub release (true) or leave
-#     whatever is installed alone (false). While on, the PKGBUILD is rendered
-#     from the release API, so nothing here pins a version.
-#   bowel_build_dir — where tasks/bowel.yml renders
-#     templates/bowel-bin/PKGBUILD.j2 and runs makepkg.
-#   bowel_repo_dir — baked into /usr/local/bin/bowel-upgrade so the eww update
-#     widget can run this role from outside the checkout.
-bowel_track_upstream: true
-bowel_build_dir: /tmp/bowel-bin-build
-bowel_repo_dir: "{{ playbook_dir | dirname }}"
 
 chongxi_seal_zip_name: chongxi_seal.zip
 chongxi_seal_otf_name: chongxi_seal.otf

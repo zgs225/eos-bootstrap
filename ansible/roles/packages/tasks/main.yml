@@ -38,11 +38,18 @@
       tags: [packages, arto]
   tags: [packages, arto]
 
-- name: Install bowel mihomo client (repacked upstream .deb)
-  ansible.builtin.include_tasks:
-    file: bowel.yml
-    apply:
-      tags: [packages, bowel]
+# bowel-bin now comes from the AUR (aur_packages), so this role no longer
+# repacks upstream's .deb itself. Drop what the local repack left behind: the
+# two /usr/local/bin helpers the eww update widget no longer calls, and the
+# makepkg scratch directory holding its rendered PKGBUILD.
+- name: Remove the leftovers of the local bowel-bin repack
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /usr/local/bin/bowel-check-update
+    - /usr/local/bin/bowel-upgrade
+    - /tmp/bowel-bin-build
   tags: [packages, bowel]
 
 - name: Install chongxi seal font
