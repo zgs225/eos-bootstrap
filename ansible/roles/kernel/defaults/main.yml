@@ -2,4 +2,9 @@
 sysctl_path: /etc/sysctl.d/99-eos.conf
 modules_load_path: /etc/modules-load.d/eos.conf
 kernel_cmdline_path: /etc/kernel/cmdline
-kernel_modules: []
+# Preloaded so removable media stays mountable when a kernel upgrade has
+# already replaced /usr/lib/modules/<running> and the system has not rebooted
+# yet: an already-loaded module keeps working, a lazily loaded one cannot be
+# found at all (`modprobe: FATAL: Module exfat not found`).
+kernel_modules:
+  - exfat

@@ -93,6 +93,12 @@ kernel_modules:
   - <module-name>
 ```
 
+`exfat` is preloaded there on purpose: when pacman replaces
+`/usr/lib/modules/<running-version>` during a kernel upgrade, any module that
+is *not* already in memory becomes unloadable until the next reboot, so an
+exFAT stick fails to mount with "kernel does not support exfat" (udisks2 reads
+`/proc/filesystems`). Check with `grep exfat /proc/filesystems` after a reboot.
+
 ## /tmp backing store (disk, not tmpfs)
 
 `/tmp` is deliberately on disk: tmpfs pages are shmem, which can only be

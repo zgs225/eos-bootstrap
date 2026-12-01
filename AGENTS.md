@@ -74,6 +74,7 @@ tests/idempotency.sh
 - **First run is not 100% Ansible-managed**: `paru` is bootstrapped by bash (no Ansible module for building it). The guard `if ! command -v paru` keeps re-runs safe.
 - **Single-machine scope is intentional.** No inventory generalization, no multi-host support — adding a second machine is explicitly out of scope per the design spec.
 - **`tests/idempotency.sh` greps the PLAY RECAP** for `changed=[1-9]`, not the task list. New roles must not produce `changed=` tasks on a steady-state re-run; if a task is inherently non-idempotent, add a `creates:`/`removes:` guard or use `changed_when: false`.
+- **A kernel upgrade without a reboot breaks all lazy module loading.** pacman deletes `/usr/lib/modules/<old-version>` immediately, so on the still-running old kernel any module not already in memory fails with `modprobe: FATAL: Module X not found` — the visible symptom is a USB stick that udisks2 refuses to mount ("kernel does not support exfat"), because it only consults `/proc/filesystems`. `kernel_modules` preloads `exfat` to keep removable media usable in that window; the real fix is still to reboot after every `linux` upgrade.
 - **No firewall (`ufw`) is installed or configured** by design. Don't add it without a spec change.
 - **`user_groups` is appended**, not replaced (`append: true` in `groups.yml`) — adding a new group won't drop existing memberships.
 - The dotfiles repo is expected to be writable via the user's normal SSH key; the bootstrap script does not configure `~/.ssh/config` — that's the dotfiles repo's job.
