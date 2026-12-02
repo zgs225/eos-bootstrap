@@ -311,6 +311,7 @@ aur_packages:
   - wemeet-bin
   - qqmusic-bin
   - bilibili-bin
+  - electron45-bin
   - baidunetdisk-bin
   - buku
   - synology-drive-client
