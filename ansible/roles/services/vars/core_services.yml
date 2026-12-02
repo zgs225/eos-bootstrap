@@ -5,6 +5,7 @@
 core_services:
   - NetworkManager.service
   - docker.service
+  - earlyoom.service
   - fstrim.timer
   - keyd.service
   - rtkit-daemon.service

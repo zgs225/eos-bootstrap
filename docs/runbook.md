@@ -36,6 +36,37 @@ core_services:
 
 Then `./bootstrap.sh`. (Service additions go through code review because this file is hardcoded.)
 
+## Add or retune an early-OOM rule
+
+`roles/earlyoom` owns `/etc/default/earlyoom`. Names are matched against
+`/proc/PID/comm` — the process name truncated to 15 bytes, never the cmdline.
+Find the real name first:
+
+```bash
+ps -eo comm | sort -u | grep -E '<pattern>'
+```
+
+```yaml
+# ansible/roles/earlyoom/defaults/main.yml
+earlyoom_ignore_names: # never a victim (killing it breaks the session)
+  - <comm-name>
+earlyoom_avoid_names: # −300 oom_score, still killable as a last resort
+  - <comm-name>
+earlyoom_prefer_names: # +300 oom_score, restartable hogs
+  - <comm-name>
+```
+
+Then:
+
+```bash
+ansible-playbook ansible/playbook.yml --tags earlyoom --ask-become-pass
+```
+
+`tasks/verify.yml` re-runs the daemon in `--dryrun` and fails the play if any
+ignored/avoided name is still being selected, so a stale rule cannot go
+unnoticed. Why the lists exist, why `-s 100,100` disables the swap condition,
+and how to pick thresholds: `docs/earlyoom.md`.
+
 ## Add an optional service
 
 ```yaml

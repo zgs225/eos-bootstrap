@@ -108,6 +108,7 @@ pacman_packages:
   - inotify-tools
   - acpi
   - powertop
+  - earlyoom  # userspace low-memory killer; rules live in roles/earlyoom
   - tlp
   - tlp-pd
   - ntfs-3g

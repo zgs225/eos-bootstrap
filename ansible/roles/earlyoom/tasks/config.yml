@@ -1,0 +1,9 @@
+---
+- name: Deploy earlyoom arguments
+  ansible.builtin.template:
+    src: earlyoom.default.j2
+    dest: "{{ earlyoom_config }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart early OOM daemon for earlyoom

@@ -1,0 +1,31 @@
+---
+# Proves the comm-name patterns still match after an app rename: run the daemon
+# in --dryrun at -m 99 (which wins over -m 10, getopt takes the last value) so
+# it selects a victim on every poll and only logs it. A name that stopped
+# matching would otherwise stay silent until the next real OOM.
+- name: Select a victim in dry-run mode
+  vars:
+    earlyoom_dryrun_argv: "{{ ['/usr/bin/timeout', '5', '/usr/bin/earlyoom']
+                              + earlyoom_cli_args
+                              + ['--dryrun', '-m', '99,99'] }}"
+  ansible.builtin.command:
+    argv: "{{ earlyoom_dryrun_argv }}"
+  register: earlyoom_dryrun
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Assert that protected processes are never selected
+  vars:
+    earlyoom_victims: "{{ earlyoom_dryrun.stderr
+                          | regex_findall('uid [0-9]+ \"([^\"]+)\"') }}"
+  ansible.builtin.assert:
+    that:
+      - earlyoom_victims | length > 0
+      - earlyoom_victims | reject('match', earlyoom_ignore_regex)
+        | list | length == earlyoom_victims | length
+      - earlyoom_victims | reject('match', earlyoom_avoid_regex)
+        | list | length == earlyoom_victims | length
+    fail_msg: "an ignored/avoided process was selected: {{ earlyoom_victims }}"
+    success_msg: "selected {{ earlyoom_victims[:5] }}"
+    quiet: true

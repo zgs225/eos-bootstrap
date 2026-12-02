@@ -1,0 +1,108 @@
+---
+# Thresholds are percentages of "user mem total" (MemAvailable + AnonPages),
+# printed by earlyoom at startup.
+earlyoom_mem_percent: 10
+earlyoom_mem_kill_percent: 5
+
+# 100,100 deliberately disables earlyoom's swap condition. Upstream only acts
+# when memory AND swap are both low; Ubuntu 22.04 demoted ManagedOOMSwap=kill
+# to auto (systemd 249.11-0ubuntu3.4) after it killed Firefox/VSCode during
+# swap-heavy loads, and this host's own OOM report read "Free swap = 40kB",
+# i.e. swap only reaches zero once the kernel is already in a global OOM.
+# Swap itself is untouched by earlyoom - see docs/earlyoom.md.
+earlyoom_swap_percent: 100
+earlyoom_swap_kill_percent: 100
+
+# Memory report interval in seconds. The 1s default writes ~86k journal lines
+# per day.
+earlyoom_report_interval: 60
+
+# Matched against /proc/PID/comm: the process name truncated to 15 bytes, never
+# the cmdline (xdg-desktop-portal appears as xdg-desktop-por). Verify a name
+# with `ps -eo comm | sort -u` before adding it.
+#
+# Never a victim: the session bus and everything whose death takes the desktop
+# or the network path with it. Killing dbus-broker is what took fcitx5, the
+# xdg portals and the keyring down in the 2026-12-02 incident.
+earlyoom_ignore_names:
+  - dbus-broker.*  # both scopes: dbus-broker + dbus-broker-lau
+  - systemd.*  # user manager, journald, logind, udevd, userdbd
+  - Xorg
+  - Xwayland
+  - 'xdg-.*'  # desktop/document/permission portals
+  - 'pipewire.*'
+  - wireplumber
+  - 'wezterm.*'
+  - i3
+  - i3bar
+  - i3status
+  - picom
+  - dunst
+  - eww
+  - greenclip
+  - fcitx5
+  - 'gnome-keyring.*'
+  - gpg-agent
+  - ssh-agent
+  - 'clash-verge.*'  # GUI + clash-verge-ser (root)
+  - verge-mihomo  # core, root-owned; killing it drops every connection
+  - mihomo
+  - clash
+  - clash-meta
+  - dbus-daemon
+
+# -300 oom_score: state that is expensive to lose but not session-critical.
+# Still killable if nothing else is left, unlike --ignore.
+earlyoom_avoid_names:
+  - nvim  # unsaved buffers
+  - pi  # agent session
+
+# +300 oom_score: restartable memory hogs. Anchored via the wrapper regex, so
+# chrome does not pull in chrome_crashpad. No backslashes: systemd's
+# EnvironmentFile parser eats them (\\. inside double quotes), so a literal dot
+# has to be written as [.].
+earlyoom_prefer_names:
+  - java
+  - neo4j
+  - node
+  - chrome
+  - chromium
+  - electron
+  - firefox
+  - msedge
+  - rust-analyzer
+  - rustc
+  - cargo
+  - go
+  - compile
+  - link
+  - deno
+  - bun
+  - gradle
+  - mvn
+  - postgres
+  - 'beam[.]smp'
+
+earlyoom_ignore_regex: '^({{ earlyoom_ignore_names | join("|") }})$'
+earlyoom_avoid_regex: '^({{ earlyoom_avoid_names | join("|") }})$'
+earlyoom_prefer_regex: '^({{ earlyoom_prefer_names | join("|") }})$'
+
+# Single source of truth for both /etc/default/earlyoom and the dry-run
+# verification. No element contains whitespace, so EARLYOOM_ARGS needs no
+# quoting: systemd splits $EARLYOOM_ARGS at whitespace and does NOT strip
+# quotes, so a quoted regex would reach earlyoom with literal ' characters.
+earlyoom_cli_args:
+  - "-m {{ earlyoom_mem_percent }},{{ earlyoom_mem_kill_percent }}"
+  - "-s {{ earlyoom_swap_percent }},{{ earlyoom_swap_kill_percent }}"
+  - "-r {{ earlyoom_report_interval }}"
+  - --ignore-root-user  # dockerd/containerd/Xorg/sshd/NM/journald; no hogs here
+  - --ignore
+  - "{{ earlyoom_ignore_regex }}"
+  - --avoid
+  - "{{ earlyoom_avoid_regex }}"
+  - --prefer
+  - "{{ earlyoom_prefer_regex }}"
+
+# pacman marks this file as backup=(), so an upgrade leaves a .pacnew behind
+# and the next playbook run re-asserts this version.
+earlyoom_config: /etc/default/earlyoom

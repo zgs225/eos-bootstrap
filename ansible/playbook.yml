@@ -14,6 +14,7 @@
     - role: fonts
     - role: mise
     - role: docker
+    - role: earlyoom
     - role: services
     - role: network
     - role: kernel

@@ -1,0 +1,5 @@
+---
+- name: Restart early OOM daemon for earlyoom
+  ansible.builtin.systemd_service:
+    name: earlyoom.service
+    state: restarted

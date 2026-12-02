@@ -1,0 +1,16 @@
+---
+# Tags appear twice per block by design: on the include statement and in
+# apply: (propagates them to the dynamically included inner tasks).
+- name: Configure earlyoom arguments
+  ansible.builtin.include_tasks:
+    file: config.yml
+    apply:
+      tags: [earlyoom, earlyoom-config]
+  tags: [earlyoom, earlyoom-config]
+
+- name: Verify earlyoom victim selection
+  ansible.builtin.include_tasks:
+    file: verify.yml
+    apply:
+      tags: [earlyoom, earlyoom-verify]
+  tags: [earlyoom, earlyoom-verify]
