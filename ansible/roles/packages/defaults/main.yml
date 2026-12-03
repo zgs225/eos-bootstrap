@@ -315,13 +315,14 @@ aur_packages:
   - electron45-bin
   - baidunetdisk-bin
   - buku
-  - synology-drive-client
+  - synology-drive-client-bin
   - jira-cli
   - responsively-bin  # prebuilt AppImage; conflicts with `responsively`
   # Arto (repacked from the upstream release .deb, see tasks/arto.yml) links
   # against libxdo.so.3; repo `xdotool` ships only libxdo.so.4, and this AUR
   # package is the only provider of the v3 soname.
   - libxdo3
+  - pods
 
 # Arto: a locally repacked package with no repo or AUR entry.
 #   arto_track_upstream — follow the latest GitHub release (true) or leave
