@@ -1,9 +1,20 @@
 # {{ ansible_managed }}
 
+; Rebased on the xrdp 0.10.7 stock xrdp.ini (2026-12-07). 0.10.7 removed the
+; use_compression, [Channels] tcutils and [Logging] SyslogLevel keys, added
+; fork / runtime_user / runtime_group (privilege drop after binding) and renamed
+; the stock VNC session section to [Xvnc]. Stock [Xorg] and [neutrinordp-any]
+; entries are omitted on purpose: xorgxrdp is not installed and this build has
+; no neutrinordp module, and both need xrdp-sesman, which we keep disabled.
+; The only session on offer is libvnc -> the user's x0vncserver on localhost.
+
 [Globals]
 ini_version=1
 
+fork=true
 port=3389
+runtime_user=xrdp
+runtime_group=xrdp
 
 tcp_nodelay=true
 tcp_keepalive=true
@@ -26,17 +37,17 @@ bitmap_compression=true
 bulk_compression=true
 
 max_bpp=32
-use_compression=true
 
 new_cursors=true
-
 use_fastpath=both
 
 [Logging]
 LogFile=/var/log/xrdp.log
 LogLevel=INFO
 EnableSyslog=true
-SyslogLevel=INFO
+
+; Empty section = every logger follows LogLevel above.
+[LoggingPerLogger]
 
 [Channels]
 rdpdr=true
@@ -45,12 +56,13 @@ drdynvc=true
 cliprdr=true
 rail=true
 xrdpvr=true
-tcutils=true
 
-[VNC]
+[Xvnc]
 name=VNC
 lib=libvnc.so
 ip=127.0.0.1
 port=5900
+; xrdp must not prompt for the VNC password: x0vncserver runs with
+; -SecurityTypes None on localhost, so "na" is what libvnc expects.
 username=na
 password=na

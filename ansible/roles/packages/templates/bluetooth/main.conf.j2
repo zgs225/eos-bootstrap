@@ -1,4 +1,8 @@
 # {{ ansible_managed }}
+# Section skeleton kept in step with the upstream bluez main.conf (2026-12).
+# The empty sections are upstream stubs: leaving them in place (empty) means
+# bluez's own defaults apply there, and future bluez releases stop dropping
+# /etc/bluetooth/main.conf.pacnew just because we were missing the stubs.
 # Full upstream defaults: /etc/bluetooth/main.conf.bak
 
 [General]
@@ -7,5 +11,21 @@ FastConnectable = true
 SecureConnections = on
 Privacy = off
 
+[BR]
+
+[LE]
+
+[GATT]
+
+[ChannelSounding]
+
+[CSIS]
+
+[AVDTP]
+
+[AVRCP]
+
 [Policy]
 AutoEnable = true
+
+[AdvMon]
