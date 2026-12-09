@@ -1,6 +1,12 @@
 ---
 logging_journald_dropin: /etc/systemd/journald.conf.d/10-eos.conf
-logging_journald_system_max_use_mb: 200
+# 1024M, not the earlier 200M: 200M only held ~8 days at this host's ~24M/day
+# rate, and that cost us forensics twice — the 2026-12-04 MT7922 Bluetooth
+# wedge (usb 3-10) lost the boot section of its log, so the last known-good
+# "Bluetooth: hci0" line was gone and only bluetoothd's shutdown message
+# remained. 1024M keeps roughly 6 weeks (verified rate 2026-12-09: 189M / 8
+# days) on a 458G root.
+logging_journald_system_max_use_mb: 1024
 logging_journald_max_retention: 1month
 logging_journald_compress: true
 
