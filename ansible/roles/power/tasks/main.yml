@@ -23,6 +23,23 @@
   notify: Apply tlp
   tags: [power]
 
+# MT7922 Bluetooth half (usb 3-10): keep the radio out of USB runtime suspend.
+# btusb arms autosuspend itself (CONFIG_BT_HCIBTUSB_AUTOSUSPEND=y) and TLP
+# re-applies it to every USB device on add, so this pair is the only way to pin
+# power/control="on": the modprobe option stops the driver from opting in, the
+# USB_EXCLUDE_BTUSB=1 knob in tlp-eos.conf stops TLP from doing it afterwards.
+# No handler and no initramfs rebuild: btusb is not in the initramfs (dracut
+# warns about exactly that) and modprobe.d is read at probe time.
+# See docs/runbook.md "Bluetooth disappears".
+- name: Deploy btusb autosuspend-off modprobe drop-in
+  ansible.builtin.copy:
+    src: btusb-no-autosuspend.conf
+    dest: /etc/modprobe.d/btusb-no-autosuspend.conf
+    owner: root
+    group: root
+    mode: "0644"
+  tags: [power, bluetooth]
+
 - name: Deploy eww power admin helper
   ansible.builtin.copy:
     src: eww-power-admin
