@@ -6,12 +6,47 @@
   ansible.builtin.set_fact:
     all_services: "{{ core_services + optional_services }}"
 
+# tailscaled.service comes from the pacman package, whose /etc/default/tailscaled
+# and unit file cannot be edited here: pacman marks the env file backup=() and
+# an upgrade would leave a .pacnew that never gets merged. A drop-in is the
+# only place the extra flag survives package updates. Rationale for the flag
+# itself lives in files/tailscaled-socks5.conf.
+- name: Ensure tailscaled drop-in directory exists
+  ansible.builtin.file:
+    path: /etc/systemd/system/tailscaled.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  tags: [services]
+
+- name: Deploy tailscaled loopback SOCKS5 drop-in (mihomo tailnet hop)
+  ansible.builtin.copy:
+    src: tailscaled-socks5.conf
+    dest: /etc/systemd/system/tailscaled.service.d/10-socks5.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart tailscaled
+  tags: [services]
+
+- name: Deploy tailscaled extra flags env file
+  ansible.builtin.template:
+    src: tailscaled-socks5.env.j2
+    dest: /etc/default/tailscaled-socks5
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart tailscaled
+  tags: [services]
+
 - name: List all installed service and timer unit files
   ansible.builtin.command:
     cmd: systemctl list-unit-files --no-legend --type=service,timer
   register: all_unit_files
   changed_when: false
   check_mode: false
+  tags: [services]
 
 - name: Enable and start installed services
   ansible.builtin.systemd:

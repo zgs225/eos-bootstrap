@@ -1,0 +1,9 @@
+---
+# daemon_reload matters: the drop-in is a NEW file in a NEW .d directory, so a
+# bare restart would reuse the unit systemd already parsed and silently keep
+# running without --socks5-server.
+- name: Restart tailscaled
+  ansible.builtin.systemd_service:
+    name: tailscaled.service
+    state: restarted
+    daemon_reload: true

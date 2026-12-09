@@ -1,2 +1,5 @@
 ---
-optional_services: []
+# Loopback SOCKS5 listener exposed by the distro's tailscaled, so a local proxy
+# client (mihomo/Clash Verge) can reach the tailnet without being told which
+# network device to bind. Rationale lives in files/tailscaled-socks5.conf.
+tailscaled_socks5_listen: 127.0.0.1:1055
