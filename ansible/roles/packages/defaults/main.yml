@@ -24,7 +24,7 @@ pacman_parallel_downloads: 3
 pacman_xfercommand: "/usr/local/bin/pacman-xfer %o %u"
 
 # Packages pinned via IgnorePkg in pacman.conf (tasks/pacman-mirrors.yml).
-# Empty on purpose - read this before pinning anything again.
+# Read this before pinning anything again.
 #
 # History (2026-10-08): right after linux 7.2.7 -> 7.2.9 the MT7922 combo
 # card's Bluetooth USB function (13d3:3568, usb 3-10) stopped enumerating
@@ -51,7 +51,33 @@ pacman_xfercommand: "/usr/local/bin/pacman-xfer %o %u"
 # nvidia-open", 2026-10-12). nvidia-settings, libxnvctrl and opencl-nvidia
 # ship from the same driver release and must stay in lockstep to avoid
 # user/kernel-space driver skew.
-pacman_ignore_pkg: []
+#
+# tailscale (pinned 2026-12-09): 1.106.4-1, pulled in on 2026-12-07, leaves the
+# WireGuard data plane dead on this node while control plane, DERP and disco
+# keep working - the deceptive combination that makes `tailscale status` and
+# `tailscale ping` (disco, DERP-relayed) look healthy. Symptoms on this box: no
+# peer ever showed a handshake (LastHandshake zero, rx=0), `tailscale ping
+# --tsmp` timed out to every peer (router, bj2, la1, macmini, and even the
+# same-host mihomo tsnet node), the journal repeated `open-conn-track: timeout
+# opening ... lastRecv=never`, peers logged `derp-900 does not know about peer
+# [upSDH]`, and plain TCP to 100.64.0.0/16 or 192.168.2.0/23 (kubectl to
+# k3sserver01, `ssh router`, the NAS) timed out.
+#
+# Not mihomo's TUN, and not this repo: the identical failure reproduces with
+# the TUN disabled, with the peer's public endpoint routed around table 2022,
+# and when a healthy peer (bj2) dials towards this node - while mihomo's own
+# tsnet node reaches the same hosts in ~70 ms over the same tailnet. Node keys
+# on both ends matched Headscale's DB (`nodes list -o json`), netfilter drop
+# counters were zero, and no packet loss showed up on the tunnel's UDP 41641
+# sockets. Downgrading to 1.104.7-1 restored TSMP pings and host access
+# immediately, so the pin stays until the regression is fixed upstream.
+#
+# Re-test before unpinning: upgrade, restart, then `tailscale ping --tsmp -c 2
+# 100.64.0.8` (plus one LAN target, e.g. http://192.168.2.1/). A plain
+# `tailscale ping` proves nothing here - it rides DERP and keeps answering
+# while no WireGuard session exists. Roll back with `pacman -U
+# /var/cache/pacman/pkg/tailscale-1.104.7-1-x86_64.pkg.tar.zst`.
+pacman_ignore_pkg: [tailscale]
 
 # Overseas-only pacman mirrors (/etc/pacman.d/mirrorlist), rendered by
 # templates/pacman/mirrorlist.j2 (tasks/pacman-mirrors.yml). Ordered by

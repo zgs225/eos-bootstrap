@@ -26,6 +26,18 @@ aur_packages:
   - <new-aur-package>
 ```
 
+Pin a package (hold it at the installed version):
+
+```yaml
+# ansible/roles/packages/defaults/main.yml
+pacman_ignore_pkg: [<package>]
+```
+
+`IgnorePkg` is written to `/etc/pacman.conf` by the `pacman_mirror` tasks, so
+`pacman -Syu`/`paru -Syu` skip it and print a warning. Every entry needs a
+dated comment right above the list explaining what regressed and how to
+re-test - see the one for `tailscale`.
+
 ## Add a core service
 
 ```yaml
@@ -366,6 +378,50 @@ kernel fix in between (the 2026-10-08 pin was based on exactly this wrong
 conclusion — see the `pacman_ignore_pkg` comment in
 `ansible/roles/packages/defaults/main.yml`). If it ever recurs right after a
 Windows session, disable Windows fast startup first.
+
+## tailscale data plane dead after an upgrade (1.106.4, 2026-12-09)
+
+Symptom: every host-side path into the tailnet and the home LAN times out —
+`ssh router`, `kubectl` (`k3sserver01.yuez.me` = 192.168.2.21), the NAS socks
+ports — while `tailscale status` looks fine, `tailscale ping` answers, and
+`netcheck`/`Health` report nothing wrong. The dead part is WireGuard: no peer
+ever shows a handshake (`LastHandshake` zero, `rx=0`) and the journal repeats
+`open-conn-track: timeout opening ... lastRecv=never`.
+
+1. Test the data plane, not disco. `tailscale ping` falls back to DERP and keeps
+   answering with no WireGuard session at all; `--tsmp` needs the tunnel:
+
+   ```bash
+   tailscale ping --tsmp -c 2 100.64.0.8   # timeout = no tunnel
+   ```
+
+2. Rule out mihomo's TUN. On this box `100.64.0.0/16` and `192.168.2.0/23` sit
+   in the TUN's `route-exclude-address`, so host traffic never enters mihomo and
+   switching clash's `tailscaled` group cannot fix (or cause) this. Confirm by
+   disabling the TUN, re-running step 1, then re-enabling it:
+
+   ```bash
+   curl -X PATCH --unix-socket /run/clash-verge-service/users/1000/verge-mihomo.sock \
+     http://localhost/configs -H 'Content-Type: application/json' -d '{"tun":{"enable":false}}'
+   # ...step 1 again, then the same call with "enable":true
+   ```
+
+   A healthy peer can also check us from the other side:
+   `ssh bj2 'tailscale ping --tsmp 100.64.0.14'`.
+
+3. Still timing out with the TUN off → the client itself regressed (the
+   `1.104.7 → 1.106.4` upgrade on 2026-12-07 did). Roll back, verify, keep the pin:
+
+   ```bash
+   sudo pacman -U /var/cache/pacman/pkg/tailscale-1.104.7-1-x86_64.pkg.tar.zst
+   sudo systemctl restart tailscaled
+   tailscale ping --tsmp -c 2 100.64.0.8   # pong = fixed
+   ```
+
+   `tailscale` is held by `pacman_ignore_pkg`
+   (`ansible/roles/packages/defaults/main.yml`). To pick up a fix upstream,
+   remove the pin, upgrade, and accept it with step 1 — not with `tailscale
+   status`.
 
 ## pacman refresh fails on the lizardbyte repo
 

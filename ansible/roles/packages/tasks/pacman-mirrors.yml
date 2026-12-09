@@ -34,12 +34,20 @@
     state: '{{ (pacman_xfercommand | length > 0) | ternary("present", "absent") }}'
 
 # Declarative in both directions: a non-empty pacman_ignore_pkg writes the
-# line, an empty list removes it again (regexp only matches the active line,
-# so the stock "#IgnorePkg =" sample comment in pacman.conf survives).
+# line, an empty list removes it again (regexp only matches the active line, so
+# the stock "#IgnoreGroup =" sample below it survives).
+#
+# The line must land inside [options] - IgnorePkg is an options-only directive
+# and pacman silently ignores it elsewhere (2026-12-09: an unanchored write
+# appended it to the end of the file, i.e. into [lizardbyte], and `IgnorePkg =
+# tailscale` was reported as "not recognized" while pacman still planned the
+# upgrade). pacman.conf ships no "#IgnorePkg" sample line, so anchor on the
+# IgnoreGroup sample with [options] as the fallback.
 - name: Manage IgnorePkg in pacman.conf
   ansible.builtin.lineinfile:
     path: /etc/pacman.conf
     regexp: '^\s*IgnorePkg\s*='
+    insertafter: '^(#IgnoreGroup\s*=|\[options\])'
     line: 'IgnorePkg = {{ pacman_ignore_pkg | join(" ") }}'
     state: '{{ (pacman_ignore_pkg | length > 0) | ternary("present", "absent") }}'
 
