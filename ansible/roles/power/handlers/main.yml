@@ -25,6 +25,13 @@
     state: restarted
   tags: [power]
 
+- name: Restart polkit
+  become: true
+  ansible.builtin.systemd:
+    name: polkit.service
+    state: restarted
+  tags: [power, polkit]
+
 - name: Rebuild initramfs (power)
   become: true
   ansible.builtin.command:

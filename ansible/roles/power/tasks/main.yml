@@ -142,6 +142,31 @@
     state: absent
   tags: [power]
 
+# Lets root ignore sleep inhibitors (polkit). systemctl's --check-inhibitors=no
+# needs the `*-ignore-inhibit` polkit action, whose shipped policy is
+# auth_admin_keep for root too — without this rule lid-watchdog's forced
+# suspend is refused even as root, so a closed lid stops suspending whenever
+# another process holds a `sleep` block lock (2026-12-10; the same pairing
+# cost 3h04m of full-speed runtime and ~50% of the battery on 2026-12-09).
+- name: Ensure polkit rules directory exists
+  ansible.builtin.file:
+    path: /etc/polkit-1/rules.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  tags: [power, polkit]
+
+- name: Deploy polkit rule allowing root to ignore sleep inhibitors
+  ansible.builtin.copy:
+    src: polkit-allow-root-ignore-inhibit.rules
+    dest: /etc/polkit-1/rules.d/50-eos-logind-root-ignore-inhibit.rules
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart polkit
+  tags: [power, polkit]
+
 # NVIDIA open + platform s2idle: enable GPU S0ix so lid-close suspend does
 # not hang in nvidia-modeset waiting for GPU progress. Takes effect on
 # next nvidia module load (reboot). Gated on NVIDIA PCI device presence.

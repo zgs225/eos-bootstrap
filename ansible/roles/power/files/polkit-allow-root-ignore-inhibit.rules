@@ -1,0 +1,29 @@
+// Managed by Ansible (eos-bootstrap, roles/power). Manual edits will be overwritten.
+//
+// Let root ignore inhibitors for the sleep verbs (2026-12-10).
+//
+// lid-watchdog (root) suspends with `systemctl suspend --check-inhibitors=no`
+// so that a closed lid outranks software "don't sleep" locks. logind gates the
+// *-ignore-inhibit actions behind polkit, and the shipped policy is
+// auth_admin_keep for every context — root included — so without this rule the
+// forced suspend is rejected even as root:
+//
+//   systemctl: The current polkit policy does not allow root to ignore
+//   inhibitors without authentication in order to suspend.
+//
+// That is what silently defeated the lid path on 2026-12-10 (keepawake armed →
+// block inhibitor → lid closed → nothing happened), and the same combination
+// kept the machine fully awake for 3h04m on 2026-12-09 (~50% of the battery).
+//
+// Scope: only logind's ignore-inhibit variants of suspend/hibernate, only
+// uid 0. power-off/reboot/halt are deliberately NOT included — nothing here
+// forces those, and adding them would widen the hole for no reason.
+// This is the shipped example (/usr/share/polkit-1/rules.d/
+// 10-systemd-logind-root-ignore-inhibitors.rules.example), narrowed.
+polkit.addRule(function(action, subject) {
+    if ((action.id == "org.freedesktop.login1.suspend-ignore-inhibit" ||
+         action.id == "org.freedesktop.login1.hibernate-ignore-inhibit") &&
+        (subject.uid === 0 || subject.user == "root")) {
+        return polkit.Result.YES;
+    }
+});

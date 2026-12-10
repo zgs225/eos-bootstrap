@@ -36,6 +36,22 @@
 # sticks closed), software cannot distinguish them from a real lid
 # close — that points at the sensor/switch hardware and needs an RMA.
 #
+# A closed lid outranks software inhibitor locks (2026-12-10). An
+# unprivileged `systemd-inhibit --mode=block` sleep lock — what the
+# "don't lock / don't sleep" switch holds — is honored by logind against
+# root's own suspend request; there is no privileged override, because
+# systemd-inhibit only ever arms a *strong* block lock unless
+# --mode=block-weak is asked for explicitly (`systemd-inhibit --list`
+# shows MODE=block for that holder). Observed 2026-12-09: with that lock
+# armed, every attempt here was refused with "Operation denied due to
+# active block inhibitor" and this loop retried every 11s for 3h04m
+# behind a closed lid — 997 denials, machine fully awake with the display
+# forced on, ~50% of a 58Wh battery, ending only when the switch's own
+# 15% battery floor fired (18:12 -> 21:15). Closing the lid is a physical
+# intent that software must not veto, so the request below is issued with
+# --check-inhibitors=no: that skips the block-mode veto only — the sleep
+# path itself (fs sync, unit ordering, delay inhibitors) is unchanged.
+#
 # Implementation note: the loop is pure bash — no subshells, no external
 # commands per iteration except the suspend itself. The timer is `read -t`
 # blocked on a pipe that never delivers data (timer fd 9, fed by
@@ -51,7 +67,7 @@
 set -u
 
 LID_STATE_FILE="${LID_STATE_FILE:-/proc/acpi/button/lid/LID/state}"
-SUSPEND_CMD="${SUSPEND_CMD:-systemctl suspend}"
+SUSPEND_CMD="${SUSPEND_CMD:-systemctl suspend --check-inhibitors=no}"
 # sleep.target stays active for the entire systemd-sleep oneshot (including
 # hangs). suspend.target only becomes active after a successful finish —
 # do not use it here.
