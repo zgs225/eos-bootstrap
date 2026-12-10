@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# sleep-battery-log — one journal line per sleep cycle with what it cost.
+#
+# Installed as /usr/lib/systemd/system-sleep/60-battery-log ("pre" then
+# "post"), so it must stay cheap: bash builtins and sysfs reads, one /run
+# write on "pre", one logger fork on "post". No date(1)/cat(1)/awk.
+#
+# Why: "the battery drops fast when the lid is closed" was undiagnosable
+# from the journal — a suspend/resume pair produced no energy numbers, so
+# awake-hours drain and suspended drain had to be guessed apart (the
+# 2026-12-09 incident: 3h04m awake at ~10W behind a closed lid, then
+# 10h55m in s2idle at <1%/h; neither number was in the log before).
+#
+#   journalctl -t sleep-battery
+#   sleep-battery[1234]: suspend 2026-12-10 08:10:45 -> 2026-12-10 08:16:05
+#       dur=0h05m20s cap=14%->14% (0.00%/h) energy=8110mWh->8100mWh (100mW) ac=n->n
+#
+# Losses are cap0-cap and energy0-energy, in mWh and average milliwatts, so
+# a night's number is directly comparable to a per-hour claim. Values come
+# from the EC fuel gauge: expect a couple of percent of drift over a long
+# sleep (state-of-charge is recomputed from the relaxed cell voltage on
+# resume), which is why the energy columns sit next to the percentage.
+# On AC at both ends the rate columns are suppressed ("(on AC)"): the pack is
+# charging, so cap can rise mid-sleep and a "loss rate" would be noise.
+# Below MIN_RATE_SECS the rate is suppressed too ("(short)"): a resume costs
+# 3-4s of full-power CPU/GPU work (~30-40mWh) on its own, which dominates any
+# window shorter than a few minutes. Absolute energy is still printed.
+set -u
+
+BAT="${BAT:-/sys/class/power_supply/BAT0}"
+AC="${AC:-/sys/class/power_supply/AC0}"
+STATE="${STATE:-/run/sleep-battery.state}"
+MIN_RATE_SECS="${MIN_RATE_SECS:-300}"
+
+# field <path> -> prints the file's first line, or nothing if unreadable
+field() {
+    local v=
+    IFS= read -r v < "$1" 2>/dev/null || return 0
+    printf '%s' "$v"
+}
+
+isint() { case "${1:-}" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac; }
+
+op="${2:-sleep}"
+
+case "${1:-}" in
+    pre)
+        # No battery (desktop): nothing to measure, stay silent.
+        [ -r "$BAT/capacity" ] || exit 0
+        cap=$(field "$BAT/capacity")
+        energy=$(field "$BAT/energy_now")
+        ac=$(field "$AC/online")
+        printf -v epoch '%(%s)T' -1
+        # Single small write; a torn file costs one unparseable log line.
+        printf '%s %s %s %s %s\n' "$epoch" "${cap:-0}" "${energy:-0}" "${ac:-?}" "$op" \
+            > "$STATE" 2>/dev/null || true
+        exit 0
+        ;;
+    post) ;;
+    *) exit 0 ;;
+esac
+
+[ -r "$BAT/capacity" ] || exit 0
+cap=$(field "$BAT/capacity")
+energy=$(field "$BAT/energy_now")
+ac=$(field "$AC/online")
+printf -v now '%(%F %T)T' -1
+
+if ! [ -r "$STATE" ]; then
+    # hibernate across a reboot, or a sleep that began before deployment.
+    logger -t sleep-battery -- "$op post $now (no pre state; cap=${cap:-?}% ac=${ac:-?})"
+    exit 0
+fi
+
+epoch0=0 cap0=0 energy0=0 ac0="?" op0="$op"
+read -r epoch0 cap0 energy0 ac0 op0 < "$STATE" 2>/dev/null || true
+rm -f "$STATE" 2>/dev/null || true
+
+if ! isint "$epoch0" || ! isint "$cap0" || ! isint "$energy0" || ! isint "${cap:-}" || ! isint "${energy:-}"; then
+    logger -t sleep-battery -- "$op post $now (unusable state: epochs=${epoch0:-?} ${cap0:-?} ${energy0:-?} now=${cap:-?} ${energy:-?})"
+    exit 0
+fi
+
+printf -v now0 '%(%F %T)T' "$epoch0" 2>/dev/null || now0="$epoch0"
+printf -v epoch '%(%s)T' -1
+dur=$(( epoch - epoch0 ))
+[ "$dur" -lt 0 ] && dur=0
+printf -v durstr '%dh%02dm%02ds' $(( dur / 3600 )) $(( (dur % 3600) / 60 )) $(( dur % 60 ))
+
+# Rate in hundredths of a percent per hour, sign preserved. On AC at both
+# ends the pack may be charging, so report that instead of a fake rate.
+if [ "$ac0" = "1" ] && [ "$ac" = "1" ]; then
+    rate="(on AC)"
+    power=
+elif [ "$dur" -lt "$MIN_RATE_SECS" ]; then
+    rate="(short)"
+    power=
+else
+    if [ "$dur" -gt 0 ]; then
+        ph=$(( (cap0 - cap) * 360000 / dur ))
+        mw=$(( (energy0 - energy) * 36 / (dur * 10) ))     # dE(µWh) * 3.6 / s
+    else
+        ph=0
+        mw=0
+    fi
+    sign=
+    if [ "$ph" -lt 0 ]; then sign="-"; ph=$(( -ph )); fi
+    printf -v pph '%s%d.%02d' "$sign" $(( ph / 100 )) $(( ph % 100 ))
+    printf -v rate '(%s%%/h)' "$pph"
+    printf -v power ' (%smW)' "$mw"
+fi
+
+logger -t sleep-battery -- \
+    "${op0:-$op} $now0 -> $now dur=$durstr cap=${cap0}%->${cap}% $rate energy=$(( energy0 / 1000 ))mWh->$(( energy / 1000 ))mWh$power ac=${ac0:-?}->${ac:-?}"
+exit 0
