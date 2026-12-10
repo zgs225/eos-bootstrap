@@ -23,14 +23,18 @@
 # On AC at both ends the rate columns are suppressed ("(on AC)"): the pack is
 # charging, so cap can rise mid-sleep and a "loss rate" would be noise.
 # Below MIN_RATE_SECS the rate is suppressed too ("(short)"): a resume costs
-# 3-4s of full-power CPU/GPU work (~30-40mWh) on its own, which dominates any
-# window shorter than a few minutes. Absolute energy is still printed.
+# 3-4s of full-power CPU/GPU work (~96mWh measured) on its own, which dominates
+# any window shorter than a few minutes. Absolute energy is still printed.
 set -u
 
 BAT="${BAT:-/sys/class/power_supply/BAT0}"
 AC="${AC:-/sys/class/power_supply/AC0}"
 STATE="${STATE:-/run/sleep-battery.state}"
 MIN_RATE_SECS="${MIN_RATE_SECS:-300}"
+# Tests run the script by hand with BAT/AC/STATE pointed at temp files; keep
+# those lines out of the measurement stream (`journalctl -t sleep-battery`):
+#   LOG_TAG=sleep-battery-test bash sleep-battery-log pre suspend
+LOG_TAG="${LOG_TAG:-sleep-battery}"
 
 # field <path> -> prints the file's first line, or nothing if unreadable
 field() {
@@ -68,7 +72,7 @@ printf -v now '%(%F %T)T' -1
 
 if ! [ -r "$STATE" ]; then
     # hibernate across a reboot, or a sleep that began before deployment.
-    logger -t sleep-battery -- "$op post $now (no pre state; cap=${cap:-?}% ac=${ac:-?})"
+    logger -t "$LOG_TAG" -- "$op post $now (no pre state; cap=${cap:-?}% ac=${ac:-?})"
     exit 0
 fi
 
@@ -77,7 +81,7 @@ read -r epoch0 cap0 energy0 ac0 op0 < "$STATE" 2>/dev/null || true
 rm -f "$STATE" 2>/dev/null || true
 
 if ! isint "$epoch0" || ! isint "$cap0" || ! isint "$energy0" || ! isint "${cap:-}" || ! isint "${energy:-}"; then
-    logger -t sleep-battery -- "$op post $now (unusable state: epochs=${epoch0:-?} ${cap0:-?} ${energy0:-?} now=${cap:-?} ${energy:-?})"
+    logger -t "$LOG_TAG" -- "$op post $now (unusable state: epochs=${epoch0:-?} ${cap0:-?} ${energy0:-?} now=${cap:-?} ${energy:-?})"
     exit 0
 fi
 
@@ -97,8 +101,18 @@ elif [ "$dur" -lt "$MIN_RATE_SECS" ]; then
     power=
 else
     if [ "$dur" -gt 0 ]; then
-        ph=$(( (cap0 - cap) * 360000 / dur ))
         mw=$(( (energy0 - energy) * 36 / (dur * 10) ))     # dE(µWh) * 3.6 / s
+        # Rate from energy, not from the capacity counter: capacity is an
+        # integer percent (1% = ~585mWh on this 58Wh pack), so two 20-minute
+        # sleeps at the same draw printed "0.00%/h" and "1.82%/h". Energy has
+        # mWh granularity and is what the wattage comes from, so both columns
+        # now tell the same story.
+        full=$(field "$BAT/energy_full")
+        if isint "$full" && [ "$full" -gt 0 ]; then
+            ph=$(( (energy0 - energy) * 36000000 / (full * dur) ))  # hundredths
+        else
+            ph=$(( (cap0 - cap) * 360000 / dur ))                  # fallback
+        fi
     else
         ph=0
         mw=0
@@ -110,6 +124,6 @@ else
     printf -v power ' (%smW)' "$mw"
 fi
 
-logger -t sleep-battery -- \
+logger -t "$LOG_TAG" -- \
     "${op0:-$op} $now0 -> $now dur=$durstr cap=${cap0}%->${cap}% $rate energy=$(( energy0 / 1000 ))mWh->$(( energy / 1000 ))mWh$power ac=${ac0:-?}->${ac:-?}"
 exit 0
