@@ -1,17 +1,22 @@
 ---
 # Thresholds are percentages of "user mem total" (MemAvailable + AnonPages),
-# printed by earlyoom at startup.
-earlyoom_mem_percent: 10
-earlyoom_mem_kill_percent: 5
+# recomputed every poll and printed by earlyoom at startup.
+earlyoom_mem_percent: 8
+earlyoom_mem_kill_percent: 4
 
-# 100,100 deliberately disables earlyoom's swap condition. Upstream only acts
-# when memory AND swap are both low; Ubuntu 22.04 demoted ManagedOOMSwap=kill
-# to auto (systemd 249.11-0ubuntu3.4) after it killed Firefox/VSCode during
-# swap-heavy loads, and this host's own OOM report read "Free swap = 40kB",
-# i.e. swap only reaches zero once the kernel is already in a global OOM.
-# Swap itself is untouched by earlyoom - see docs/earlyoom.md.
-earlyoom_swap_percent: 100
-earlyoom_swap_kill_percent: 100
+# The swap condition is deliberately ON (it was 100,100 = off until
+# 2026-12-11). Upstream only acts when memory AND swap are both low; with the
+# condition off, 10% of MemAvailable was enough to fire, and MemAvailable does
+# not count pages that are swappable into zram - so the daemon killed 340
+# processes in 5 days (155 of them Chrome renderers) while zram still had
+# 27-29 GiB free. See docs/earlyoom.md, "误杀事件".
+#
+# 20,8 is derived from zram's physical cost: the 22.9 GiB device is a
+# *compressed* ceiling (~3.2x here), so 80% full means 5-6 GiB of RAM already
+# burned by the compressor - the real endgame. The NVMe partition (prio -1)
+# has not been touched at that point.
+earlyoom_swap_percent: 20
+earlyoom_swap_kill_percent: 8
 
 # Memory report interval in seconds. The 1s default writes ~86k journal lines
 # per day.
@@ -53,23 +58,30 @@ earlyoom_ignore_names:
 
 # -300 oom_score: state that is expensive to lose but not session-critical.
 # Still killable if nothing else is left, unlike --ignore.
+#
+# The browsers belong here, not in --prefer. Every renderer IS a tab: SIGTERM
+# turns it into an "Aw, Snap!" page, and Chrome already starts renderers at
+# oom_score_adj=+300 (GPU +200), so --prefer would stack another +300 on top and
+# pin the browser at the #1 slot of every single kill storm. Measured
+# 2026-12-11: renderer 1168 vs Elasticsearch java 980 - and the renderer held
+# 60-220 MiB while java held 1-5 GiB.
 earlyoom_avoid_names:
   - nvim  # unsaved buffers
   - pi  # agent session
+  - chrome  # = renderers/tabs (chrome_crashpad is not matched: ^$ anchored)
+  - chromium
+  - firefox
+  - msedge
 
-# +300 oom_score: restartable memory hogs. Anchored via the wrapper regex, so
-# chrome does not pull in chrome_crashpad. No backslashes: systemd's
+# +300 oom_score: restartable memory hogs. The names are anchored (^...$), so
+# e.g. `chrome` never pulls in `chrome_crashpad`. No backslashes: systemd's
 # EnvironmentFile parser eats them (\\. inside double quotes), so a literal dot
 # has to be written as [.].
 earlyoom_prefer_names:
   - java
   - neo4j
   - node
-  - chrome
-  - chromium
-  - electron
-  - firefox
-  - msedge
+  - electron  # WeChat/DingTalk subprocesses: restartable windows
   - rust-analyzer
   - rustc
   - cargo

@@ -40,33 +40,66 @@ ps -eo comm | sort -u | grep -E 'clash|mihomo'   # → clash-verge / clash-verge
 ## 阈值
 
 ```
--m 10,5      # 可用内存 ≤10% 发 SIGTERM，≤5% 发 SIGKILL
--s 100,100   # 关闭 swap 条件，只看内存
+-m 8,4       # 可用内存 ≤8% 发 SIGTERM，≤4% 发 SIGKILL
+-s 20,8      # 剩余 swap ≤20% 才配合出手
 -r 60        # 每分钟一条内存报告
 ```
 
-百分比的分母是 earlyoom 启动时的 `user mem total`（`MemAvailable + AnonPages`），
-本机实测只有 10.2 GiB（zram 里的页算内核内存，不计入），所以 10% ≈ 1.0 GiB。
+百分比的分母是 earlyoom 每轮重算的 `user mem total`（`MemAvailable + AnonPages`，
+zram 里的页算内核内存、不计入），本机在 10.8–14.5 GiB 之间浮动，所以 8% ≈ 0.9–1.2 GiB。
 启动横幅打印的就是实际值：
 
 ```
-mem total: 15667 MiB, user mem total: 10202 MiB, swap total: 32511 MiB
-sending SIGTERM when mem avail <= 10.00% and swap free <= 100.00%,
-        SIGKILL when mem avail <=  5.00% and swap free <= 100.00%
+mem total: 15666 MiB, user mem total: 14504 MiB, swap total: 32510 MiB
+sending SIGTERM when mem avail <=  8.00% and swap free <= 20.00%,
+        SIGKILL when mem avail <=  4.00% and swap free <=  8.00%
 ```
 
-`-s 100,100` 是刻意的：上游默认要求**内存和 swap 同时**低于阈值才动手。两条理由否掉
-swap 条件：
+**swap 条件必须开着。** 上游语义是「内存**和** swap 同时低于阈值才动手」；
+2026-12-11 之前这里是 `-s 100,100`（条件关闭），于是变成「MemAvailable 一低就杀」。
+问题在于 `MemAvailable` **不把可换出的 anon 页算进去**：zram 还有 28 GiB 空闲时它
+照样会报到 9%，而 9% 在任何一台开着 zram 的机器上都是日常波动。代价见下一节。
 
-1. Ubuntu 22.04 曾默认 `ManagedOOMSwap=kill`，因频繁误杀 Firefox/VSCode 在
-   systemd `249.11-0ubuntu3.4` 里降级为 `auto`（只看内存压力，不看 swap）。
-2. 本机的 OOM 报告是 `Free swap = 40kB` / `Total swap = 33291972kB`——swap 只能
-   在全局 OOM 已经发生时读到零，它没有任何预警价值。
+20/8 是按 zram 的物理成本推的：22.9 GiB 设备是**压缩后**上限，本机压缩比 3.2，
+写满 80% 意味着 5–6 GiB 物理内存已经被压缩器吃掉——那才是山穷水尽；
+NVMe 上的 8.8 GiB 分区（prio -1）到那一步都还没轮到。要更早动手就调高 20。
 
-`MemAvailable` 只统计"可立即释放的"（空闲页 + 收窄后的 file cache/slab），
-**不把可换出的 anon 页和剩余 swap 算进去**。所以"内存单条件"意味着宁可杀掉大户，
-也不让桌面被换页拖入长时间 thrash。想要相反的取舍就改 `earlyoom_swap_percent` /
-`earlyoom_mem_percent`（见下）。
+## 误杀事件：Chrome 的标签页（2026-12-07 → 12-11）
+
+`-m 10,5 -s 100,100` + `--prefer chrome` 的组合，在这几天里造成的实测后果：
+
+| 项 | 数量 | 证据 |
+|---|---|---|
+| SIGTERM / SIGKILL | 340 / 5 | `journalctl -u earlyoom` |
+| 其中 `chrome` | **155**（renderer 100、gpu 30、utility 24、主进程 1） | 同上 |
+| 低内存发作 | 16 次 / 4.5 天 | 同上 |
+| Chrome 是第一个被杀的 | 15/16 次；其中 9 次整场只杀 Chrome | 同上 |
+| 触发时的实测水位 | MemAvailable **0.86–1.15 GiB**，swap free **27–29 GiB（85–90%）** | 每次 `low memory!` 上一行 |
+| 内核 OOM | **0 次**（12/03 至今） | `journalctl -k` |
+
+**三重叠加把浏览器钉在了第一位：**
+
+1. `-s 100,100`：只看内存，见上。
+2. Chrome 自己给 renderer 设 `oom_score_adj=+300`（GPU `+200`），systemd 的 app.slice
+   再加 100。
+3. `--prefer` 里的 `chrome` 再加 300。
+
+结果是 renderer 分数 **1168**，而真正吃内存的 `java`(Elasticsearch) 只有 **980**、
+`compile` 998 —— 被杀的是 60–220 MiB 的标签页，留下的是 1–5 GiB 的 ES。
+9 次「只杀 Chrome 就恢复」正说明杀错了对象：一堆 renderer 加起来才回收 ~1 GiB。
+
+**SIGTERM 对 renderer 不是优雅退出**：每杀一个 renderer 就有一个标签变成
+「Aw, Snap!」页（100 次）；GPU 进程被杀 30 次（加速重置）；主进程还会在 renderer
+批量消失后踩到 `CHECK` 自杀（SIGTRAP，5 次 `coredumpctl` 记录，全部落在风暴开始后
+1–35 秒）。Crashpad 转储频率：9/22–12/02 共 5 个，12/09–12/11 **3 天 5 个**。
+
+修复（同一提交）：`chrome`/`chromium`/`firefox`/`msedge` 从 `--prefer` 移到
+`--avoid`（−300），swap 条件恢复为 20/8。按现在的观测，那 16 次发作
+**一次都不会触发**（swap 空闲始终 ≥84%）——这正是期望：桌面卡一下，比丢 20 个
+标签页便宜。真到 swap 也见底时，earlyoom 仍然会按 −300 之后的分数动手（安全阀）。
+
+教训：`--prefer` 只能放「重启代价低于内存占用代价」的东西。浏览器不是——
+它的 renderer 自带 +300，`--prefer` 等于把它从「最先」变成「唯一」。
 
 ## swap 不受影响
 
@@ -84,9 +117,12 @@ watch -n1 'grep -E "MemAvailable|SwapFree" /proc/meminfo; cat /proc/pressure/mem
 
 | 偏好 | 参数 |
 |---|---|
-| 桌面响应优先（默认） | `-m 10,5 -s 100,100` |
-| 宁可卡也不许误杀 | `-m 5,2 -s 100,100` |
-| 让 swap 用到接近枯竭才动手 | `-m 10,5 -s 10,5`（桌面届时通常已无法操作） |
+| 默认：桌面响应与数据都不牺牲 | `-m 8,4 -s 20,8` |
+| 宁可卡也不许误杀 | `-m 5,2 -s 10,5` |
+| 更早出手（机器彻底卡死前） | `-m 10,5 -s 30,15` |
+
+判据不是「看起来还剩多少内存」，而是 `/proc/pressure/memory` 的 `full avg10`：
+它长期 >20 才是真的在 thrash，否则杀掉的东西只是白白牺牲。
 
 改 `ansible/roles/earlyoom/defaults/main.yml` 里对应的 `earlyoom_*_percent`，再
 `ansible-playbook ansible/playbook.yml --tags earlyoom --ask-become-pass`。
@@ -94,8 +130,15 @@ watch -n1 'grep -E "MemAvailable|SwapFree" /proc/meminfo; cat /proc/pressure/mem
 ## 验证
 
 `tasks/verify.yml` 每次 playbook 运行都会做一次 dry-run 断言（`-m 99,99 --dryrun`
-强制每轮选一个受害者但只打日志），只要名单里任何一项被选中就会让 play 失败——这样
-应用改名后名单失效会当场暴露，而不是等下一次 OOM。
+强制每轮选一个受害者但只打日志）。两条不变式，因为两个名单语义不同：
+
+1. `--ignore` 命中项**永不被选中**（硬断言，名单就是「永不」）；
+2. **只要有 `--prefer` 命中项活着，`--avoid` 命中项就不能被选中**
+   （`+300` 必然压过 `-300`）。`--avoid` 单独出现时不断言：只剩被保护进程时
+   `-300` 仍是最高分，earlyoom 会动手——那是安全阀，也是 Chrome 作为最后手段
+   仍可能被杀的路径。
+
+两个名单任一项改名失效，play 会当场失败，而不是等下一次 OOM。
 
 手工核对同一件事：
 
@@ -107,6 +150,14 @@ cat /proc/$(pgrep -x earlyoom)/oom_score_adj   # -100（upstream unit 自带）
 
 `/etc/default/earlyoom` 是 pacman 的 `backup=` 文件：包升级会留下 `.pacnew`，
 下一次 playbook 运行会用模板覆盖回受管版本。
+
+## 上限：杀人是最后手段
+
+earlyoom 只决定「杀谁」，不创造内存。本机真正的问题是三个常驻大户没有 cgroup 上限
+（`MemoryMax=infinity`）：Elasticsearch `java` 1 GiB 起、`dmserver` 993 MiB（root，
+被 `--ignore-root-user` 保护，永远不会被杀）、`mysqld` 612 MiB。给它们设
+`MemoryHigh`/`MemoryMax`，把重构建放进 `systemd-run --scope -p MemoryMax=6G`，
+回收就发生在 cgroup 内部，不会升级成全局压力——那时 earlyoom 一次都不会出手。
 
 ## 排障
 

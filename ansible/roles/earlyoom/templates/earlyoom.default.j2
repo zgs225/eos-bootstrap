@@ -1,6 +1,6 @@
 # Managed by eos-bootstrap (roles/earlyoom) - local edits are overwritten.
 #
-# -s 100,100 switches off the swap condition: upstream only acts when memory
-# AND swap are low, which on this host happens only once the kernel is already
-# in a global OOM. earlyoom never touches swap itself; see docs/earlyoom.md.
+# Upstream only acts when memory AND swap are low. The swap condition is ON:
+# with it off the daemon killed Chrome renderers (one per tab) while zram still
+# had 28 GiB free. earlyoom never touches swap itself; see docs/earlyoom.md.
 EARLYOOM_ARGS="{{ earlyoom_cli_args | join(' ') }}"

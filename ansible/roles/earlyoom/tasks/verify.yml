@@ -1,13 +1,23 @@
 ---
 # Proves the comm-name patterns still match after an app rename: run the daemon
-# in --dryrun at -m 99 (which wins over -m 10, getopt takes the last value) so
-# it selects a victim on every poll and only logs it. A name that stopped
-# matching would otherwise stay silent until the next real OOM.
+# in --dryrun at -m 99 -s 99 (both win over the real values, getopt takes the
+# last occurrence) so it selects a victim on every poll and only logs it. Forcing
+# BOTH conditions matters: they are ANDed, so forcing only -m leaves the swap
+# condition false and the dry-run selects nobody. A name that stopped matching
+# would otherwise stay silent until the next real OOM.
+#
+# Two invariants, because the two lists mean different things:
+#   1. an --ignore match is NEVER selected - that list is a hard "never";
+#   2. an --avoid match is not selected while ANY --prefer match is alive,
+#      because --prefer (+300) always outranks --avoid (-300). Avoid alone is
+#      not an invariant: with nothing but avoided processes left, -300 is still
+#      the best score and earlyoom takes it (that is the safety valve, and it is
+#      how Chrome renderers survive as the very last resort).
 - name: Select a victim in dry-run mode
   vars:
     earlyoom_dryrun_argv: "{{ ['/usr/bin/timeout', '5', '/usr/bin/earlyoom']
                               + earlyoom_cli_args
-                              + ['--dryrun', '-m', '99,99'] }}"
+                              + ['--dryrun', '-m', '99,99', '-s', '99,99'] }}"
   ansible.builtin.command:
     argv: "{{ earlyoom_dryrun_argv }}"
   register: earlyoom_dryrun
@@ -15,17 +25,35 @@
   failed_when: false
   check_mode: false
 
-- name: Assert that protected processes are never selected
+# Snapshot of the live process names, taken right after the dry-run, used to
+# decide which invariant applies. comm is what earlyoom matches, so use comm.
+- name: List live process names
+  ansible.builtin.command: ps -eo comm=
+  register: earlyoom_live_comm
+  changed_when: false
+  check_mode: false
+
+- name: Assert that victim selection follows the ignore/avoid/prefer lists
   vars:
     earlyoom_victims: "{{ earlyoom_dryrun.stderr
                           | regex_findall('uid [0-9]+ \"([^\"]+)\"') }}"
+    earlyoom_live_prefer: "{{ earlyoom_live_comm.stdout_lines
+                              | map('trim') | unique
+                              | select('match', earlyoom_prefer_regex) | list }}"
   ansible.builtin.assert:
     that:
       - earlyoom_victims | length > 0
+      # 1. a hard-protected name was selected
       - earlyoom_victims | reject('match', earlyoom_ignore_regex)
         | list | length == earlyoom_victims | length
-      - earlyoom_victims | reject('match', earlyoom_avoid_regex)
-        | list | length == earlyoom_victims | length
-    fail_msg: "an ignored/avoided process was selected: {{ earlyoom_victims }}"
-    success_msg: "selected {{ earlyoom_victims[:5] }}"
+      # 2. an avoided name won while a preferred hog was right there
+      - earlyoom_live_prefer | length == 0
+        or (earlyoom_victims | select('match', earlyoom_avoid_regex)
+            | list | length == 0)
+    fail_msg: >-
+      ignore/avoid contract broken. selected: {{ earlyoom_victims }}
+      | preferred names alive: {{ earlyoom_live_prefer }}
+    success_msg: >-
+      selected {{ earlyoom_victims[:5] }}
+      | preferred names alive: {{ earlyoom_live_prefer[:5] }}
     quiet: true
