@@ -77,7 +77,31 @@ pacman_xfercommand: "/usr/local/bin/pacman-xfer %o %u"
 # `tailscale ping` proves nothing here - it rides DERP and keeps answering
 # while no WireGuard session exists. Roll back with `pacman -U
 # /var/cache/pacman/pkg/tailscale-1.104.7-1-x86_64.pkg.tar.zst`.
-pacman_ignore_pkg: [tailscale]
+#
+# neovim (pinned 2026-12-10): 0.13.0-1 segfaults the pi2.nvim chat backend.
+# Installed that morning (0.12.7 -> 0.13.0 at 08:30), and between 19:36 and
+# 21:58 it dumped core three times (SIGSEGV, GPF on the first) - always the
+# `nvim --embed` child that hosts the pi RPC backend, never the editor TUI.
+# With the 0.13.0 debuginfo + core, all three die on the same instruction in
+# marktree_itr_next_skip (src/nvim/marktree.c:1561,
+# `assert(itr->x->ptr[itr->i]->parent == itr->x)`): ptr[itr->i] is NULL, and
+# itr->x itself is a FREED glibc chunk (tcache key in the second word), i.e. a
+# use-after-free in the extmark marktree, not a Lua-level misuse. Reached via
+# decor_virt_lines <- win_get_fill <- curs_columns (normal! G0zb / zt /
+# 15<C-y>) and via nvim_buf_set_lines -> plines_correct_topline, i.e. the
+# buffer had a virt_lines extmark on its LAST line (pi2.nvim's status line,
+# re-set every ~80ms spinner tick) while the window topfill was recomputed.
+# 0.12.7 ran the same chat for six days with zero cores. nvim's assert is
+# compiled in here, which is why this is a clean crash instead of silent
+# corruption. Do NOT read this as an OOM: earlyoom never fired, swap stayed
+# 87% free and there is no SIGKILL / systemd-oomd record anywhere.
+#
+# Re-test before unpinning: install 0.13.x, then drive the pi2 chat through a
+# long streaming session for ~30 min - keep it auto-following at the bottom
+# and scroll with G/zt/zb/<C-y> mid-stream - and require
+# `coredumpctl list nvim` to stay empty. A crash reproduces within ~2h.
+# Roll back with `pacman -U /var/cache/pacman/pkg/neovim-0.12.7-1-x86_64.pkg.tar.zst`.
+pacman_ignore_pkg: [tailscale, neovim]
 
 # Overseas-only pacman mirrors (/etc/pacman.d/mirrorlist), rendered by
 # templates/pacman/mirrorlist.j2 (tasks/pacman-mirrors.yml). Ordered by
