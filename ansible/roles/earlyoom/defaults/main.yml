@@ -79,7 +79,6 @@ earlyoom_avoid_names:
 # has to be written as [.].
 earlyoom_prefer_names:
   - java
-  - neo4j
   - node
   - electron  # WeChat/DingTalk subprocesses: restartable windows
   - rust-analyzer
