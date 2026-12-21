@@ -201,6 +201,7 @@ pacman_packages:
   - rtkit
   - gtk3
   - gtk4
+  - zenity
   - papirus-icon-theme
   - resvg
   - imagemagick
@@ -372,6 +373,7 @@ aur_packages:
   # upstream release and its `DBX_<ver>_amd64.deb` asset name, while `dbx-bin`
   # still pins the pre-rename `dbx_<ver>_amd64.deb` and `dbx` compiles Rust+Node.
   - dbx-desktop-bin
+  - trzsz
 
 # Arto: a locally repacked package with no repo or AUR entry.
 #   arto_track_upstream — follow the latest GitHub release (true) or leave
