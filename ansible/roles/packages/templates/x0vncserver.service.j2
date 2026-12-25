@@ -6,10 +6,14 @@ After=default.target
 [Service]
 Environment=DISPLAY=:0
 Environment=XAUTHORITY=/home/{{ target_user }}/.Xauthority
-ExecStartPre=/bin/sh -c 'while [ ! -S /tmp/.X11-unix/X0 ]; do sleep 2; done'
-ExecStart=/usr/bin/x0vncserver -display :0 -rfbport 5900 -SecurityTypes None
-Restart=on-failure
-RestartSec=3
+# The X0 socket appears before lightdm writes ~/.Xauthority, so waiting only
+# for the socket makes x0vncserver fail with "Authorization required" on boot
+# and xrdp reports "Error connecting to user session" until a restart lands.
+# Wait until an authenticated X connection actually succeeds.
+ExecStartPre=/bin/sh -c 'while ! DISPLAY=:0 XAUTHORITY=/home/{{ target_user }}/.Xauthority xdpyinfo >/dev/null 2>&1; do sleep 1; done'
+ExecStart=/usr/bin/x0vncserver -display :0 -rfbport 5900 -SecurityTypes None -AlwaysShared
+Restart=always
+RestartSec=2
 StartLimitInterval=0
 
 [Install]
