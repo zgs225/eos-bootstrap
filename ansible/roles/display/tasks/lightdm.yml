@@ -7,6 +7,13 @@
       session-wrapper=/etc/lightdm/Xsession
       greeter-session=lightdm-gtk-greeter
       user-session=i3
+      {% if ansible_facts['hostname'] == 'ENDEAVOUROS' %}
+      # RDP-only VM: xrdp mirrors :0 via x0vncserver, so :0 must auto-login
+      # into yuez's i3 session after every boot (no local console login).
+      autologin-user={{ target_user }}
+      autologin-user-timeout=0
+      autologin-session=i3
+      {% endif %}
     owner: root
     group: root
     mode: "0644"
