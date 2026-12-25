@@ -1,4 +1,20 @@
 ---
+- name: Create autologin group (RDP-only VM)
+  when: ansible_facts['hostname'] == 'ENDEAVOUROS'
+  ansible.builtin.group:
+    name: autologin
+    system: true
+    state: present
+  tags: [display, lightdm]
+
+- name: Add target user to autologin group (RDP-only VM)
+  when: ansible_facts['hostname'] == 'ENDEAVOUROS'
+  ansible.builtin.user:
+    name: "{{ target_user }}"
+    groups: autologin
+    append: true
+  tags: [display, lightdm]
+
 - name: Deploy lightdm.conf
   ansible.builtin.copy:
     dest: /etc/lightdm/lightdm.conf
